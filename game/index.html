@@ -84,7 +84,7 @@
       <li><b>The chain rule:</b> every new word must start with the <b>last letter of your previous word</b>. The first word can start with any letter.</li>
       <li>Points grow with word length: 3 letters = 10, 4 = 20, 5 = 35, 6 = 50, 7+ = 75.</li>
       <li>Your <b>chain multiplier</b> grows with every word in a row: &times;1, then &times;2, &times;3&hellip; A wrong word, or a word that breaks the chain, resets it to &times;1.</li>
-      <li>You have <b>90 seconds</b>. Find as many chained words as you can!</li>
+      <li>You have <b>90 seconds</b> &mdash; the clock starts when you tap your first letter. Find as many chained words as you can!</li>
     </ul>
   </section>
 </main>
@@ -303,6 +303,7 @@ if (typeof document !== "undefined") {
       return;
     }
     state.selected.push(i);
+    if (!timer) startTimer(); // The 90-second clock starts on the first tap, so reading the rules costs nothing.
     render();
   }
 
@@ -334,7 +335,7 @@ if (typeof document !== "undefined") {
 
   function endGame() {
     state.over = true;
-    if (timer) clearInterval(timer);
+    if (timer) { clearInterval(timer); timer = null; }
     $("finalscore").textContent = state.score;
     $("finalwords").textContent = state.found.length;
     $("finalchain").textContent = "×" + Math.max(1, state.bestStreak);
@@ -343,11 +344,12 @@ if (typeof document !== "undefined") {
   }
 
   function newGame() {
+    if (timer) { clearInterval(timer); timer = null; }
     state = createState();
     endEl.classList.add("hidden");
     showMessage("", false);
     render();
-    startTimer();
+    // The clock starts again on the first tap (see onCell).
   }
 
   $("submit").addEventListener("click", onSubmit);
@@ -360,7 +362,7 @@ if (typeof document !== "undefined") {
   });
 
   render();
-  startTimer();
+  // No startTimer() here: the 90-second clock starts on the player's first tap.
 }
 
 // Node export for tests (ignored in the browser).

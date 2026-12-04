@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chain Grid — a word chain game</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #f4f1ea; color: #222; }
+  main { max-width: 560px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { text-align: center; margin: 8px 0 2px; font-size: 34px; letter-spacing: 2px; }
+  .tagline { text-align: center; margin: 0 0 16px; color: #666; }
+  .stats { display: flex; gap: 8px; margin-bottom: 14px; }
+  .stat { flex: 1; background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 8px 4px; text-align: center; font-size: 13px; color: #666; }
+  .stat b { display: block; font-size: 22px; color: #222; }
+  .stat b.low { color: #c0392b; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  .cell { aspect-ratio: 1; font-size: 30px; font-weight: 700; text-transform: uppercase; background: #fff; border: 2px solid #ccc; border-radius: 12px; cursor: pointer; color: #222; }
+  .cell:hover { border-color: #2f7de1; }
+  .cell.sel { background: #2f7de1; color: #fff; border-color: #2f7de1; }
+  .cell:disabled { cursor: default; opacity: 0.6; }
+  .wordbar { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 10px 12px; font-size: 18px; min-height: 46px; margin-bottom: 10px; }
+  .wordbar b { letter-spacing: 3px; text-transform: uppercase; }
+  .buttons { display: flex; gap: 8px; margin-bottom: 10px; }
+  .buttons button { flex: 1; padding: 12px 0; font-size: 16px; border-radius: 10px; border: none; cursor: pointer; }
+  #submit { background: #2f7de1; color: #fff; }
+  #clear { background: #e8e4da; color: #333; }
+  #newgame { background: #e8e4da; color: #333; }
+  .message { min-height: 24px; margin: 4px 0 12px; font-size: 16px; text-align: center; }
+  .message.good { color: #1e7d32; font-weight: 700; }
+  .message.bad { color: #c0392b; font-weight: 700; }
+  .found { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; }
+  .found h2 { margin: 0 0 6px; font-size: 16px; }
+  .found ol { margin: 0; padding-left: 22px; columns: 2; }
+  .found li { font-size: 15px; text-transform: uppercase; }
+  .found p { margin: 0; color: #888; }
+  .rules { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 12px 16px; }
+  .rules h2 { margin: 0 0 6px; font-size: 16px; }
+  .rules ul { margin: 0; padding-left: 20px; }
+  .rules li { margin: 4px 0; font-size: 15px; line-height: 1.45; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .overlay.hidden { display: none; }
+  .card { background: #fff; border-radius: 14px; padding: 24px; max-width: 420px; width: 100%; text-align: center; }
+  .card h2 { margin: 0 0 8px; font-size: 26px; }
+  .card p { font-size: 18px; margin: 6px 0; }
+  .card button { margin-top: 12px; padding: 12px 28px; font-size: 17px; border: none; border-radius: 10px; background: #2f7de1; color: #fff; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>&#9978; CHAIN GRID</h1>
+  <p class="tagline">Build words on the grid &mdash; every word must chain from the last.</p>
+
+  <div class="stats">
+    <div class="stat">Score<b id="score">0</b></div>
+    <div class="stat">Time<b id="time">90</b></div>
+    <div class="stat">Chain<b id="mult">&times;1</b></div>
+    <div class="stat">Next word starts with<b id="next">any</b></div>
+  </div>
+
+  <div id="grid" class="grid" role="grid" aria-label="Letter grid"></div>
+
+  <div class="wordbar">Current word: <b id="current">&nbsp;</b></div>
+
+  <div class="buttons">
+    <button id="submit" type="button">Submit word</button>
+    <button id="clear" type="button">Clear</button>
+    <button id="newgame" type="button">New game</button>
+  </div>
+
+  <p id="message" class="message" aria-live="polite"></p>
+
+  <div class="found">
+    <h2>Found words (<span id="foundcount">0</span>)</h2>
+    <ol id="found"></ol>
+    <p id="nofound">No words yet &mdash; tap letters to start.</p>
+  </div>
+
+  <section class="rules">
+    <h2>How to play</h2>
+    <ul>
+      <li>Tap letters to build a word. Each new letter must touch the last one &mdash; up, down, sideways or diagonal.</li>
+      <li>A word needs <b>3 or more letters</b>, and each square can be used only once per word.</li>
+      <li><b>The chain rule:</b> every new word must start with the <b>last letter of your previous word</b>. The first word can start with any letter.</li>
+      <li>Points grow with word length: 3 letters = 10, 4 = 20, 5 = 35, 6 = 50, 7+ = 75.</li>
+      <li>Your <b>chain multiplier</b> grows with every word in a row: &times;1, then &times;2, &times;3&hellip; A wrong word, or a word that breaks the chain, resets it to &times;1.</li>
+      <li>You have <b>90 seconds</b>. Find as many chained words as you can!</li>
+    </ul>
+  </section>
+</main>
+
+<div id="end" class="overlay hidden">
+  <div class="card">
+    <h2>Time&rsquo;s up!</h2>
+    <p>Final score: <b id="finalscore">0</b></p>
+    <p>Words found: <b id="finalwords">0</b></p>
+    <p>Best chain: <b id="finalchain">&times;1</b></p>
+    <button id="again" type="button">Play again</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// Word list: ~2,500 common English words, 3-8 letters. Injected at build time.
+const WORDS = ["able", "above", "absence", "absolute", "abuse", "academic", "academy", "accident", "account", "accurate", "achieve", "acid", "acquire", "act", "action", "active", "activity", "actor", "acute", "adapt", "add", "addition", "address", "adequate", "admit", "adult", "advance", "advice", "adviser", "affect", "afford", "afraid", "after", "again", "age", "aged", "agent", "ago", "agree", "ahead", "aid", "aim", "air", "airport", "alarm", "album", "alcohol", "ale", "alert", "alike", "alive", "all", "allow", "almost", "alone", "aloud", "alpha", "already", "also", "alter", "although", "always", "amateur", "amaze", "amazing", "amber", "ambition", "among", "amount", "amp", "analyse", "ancient", "and", "anger", "angle", "angry", "animal", "announce", "another", "answer", "ant", "anxiety", "anxious", "apart", "ape", "apology", "apparent", "appeal", "appear", "apple", "apply", "approach", "approve", "april", "apt", "arc", "are", "area", "argue", "arise", "ark", "arm", "armed", "army", "around", "arrange", "arrest", "arrive", "arrow", "art", "article", "artist", "ash", "ashamed", "aside", "ask", "asleep", "aspect", "assess", "asset", "assign", "assist", "assume", "ate", "attach", "attack", "attempt", "attend", "attract", "author", "autumn", "avenue", "average", "avoid", "awake", "award", "aware", "away", "awe", "awful", "awkward", "axe", "baby", "bachelor", "back", "bad", "badge", "bag", "bail", "bait", "bake", "balance", "bald", "ball", "ban", "band", "bank", "bar", "bare", "bargain", "bark", "barn", "barrier", "base", "basic", "basin", "basis", "bat", "bath", "bay", "beach", "beam", "bean", "bear", "beard", "beast", "beat", "beauty", "bed", "bee", "beef", "been", "beer", "beg", "begin", "being", "belief", "bell", "below", "belt", "bench", "bend", "beneath", "benefit", "bent", "berry", "best", "bet", "bible", "bid", "big", "bill", "billion", "bin", "bind", "biology", "bird", "birth", "bit", "bite", "bitter", "black", "blade", "blame", "blank", "blast", "blend", "bless", "blind", "block", "blood", "bloom", "blow", "blue", "blur", "boar", "board", "boast", "boat", "body", "boil", "bold", "bolt", "bomb", "bond", "bone", "bonus", "book", "boom", "boost", "boot", "border", "bore", "born", "borrow", "boss", "both", "bother", "bottle", "bottom", "bought", "bound", "bout", "bow", "bowl", "box", "boy", "brain", "brand", "brave", "bread", "break", "brick", "bride", "brief", "bring", "broad", "brother", "brown", "brush", "bubble", "bud", "bug", "building", "bulk", "bull", "bump", "bun", "bunch", "burn", "burst", "bury", "bus", "bush", "business", "busy", "but", "butt", "buy", "buyer", "buzz", "bye", "cab", "cabin", "cable", "cafe", "cage", "cake", "call", "calm", "came", "camp", "campaign", "can", "candy", "cane", "cap", "cape", "capital", "captain", "car", "carbon", "card", "care", "career", "careful", "carpet", "carry", "cart", "case", "cash", "cast", "cat", "catch", "cattle", "cause", "cave", "cease", "ceiling", "cell", "cent", "century", "certain", "chain", "chair", "channel", "chap", "chapter", "char", "charity", "chart", "chase", "chat", "cheap", "check", "cheese", "chef", "chemical", "chest", "chew", "chicken", "chief", "child", "chin", "chip", "choice", "choose", "chop", "church", "circle", "citizen", "city", "civil", "clad", "claim", "clam", "clan", "clap", "class", "claw", "clay", "clean", "clear", "clerk", "clever", "click", "client", "climate", "climb", "clip", "clock", "close", "cloth", "clothes", "cloud", "club", "clue", "coach", "coal", "coast", "coat", "cob", "cod", "code", "coffee", "cog", "coil", "coin", "cold", "collect", "college", "color", "colt", "column", "comb", "combat", "combine", "come", "comedy", "comfort", "command", "comment", "common", "company", "compare", "compete", "complete", "complex", "computer", "con", "concept", "concert", "conclude", "conduct", "cone", "confirm", "conflict", "congress", "connect", "consider", "constant", "contact", "contain", "content", "contest", "context", "control", "coo", "cook", "cool", "cop", "cope", "copy", "cord", "core", "cork", "corn", "corner", "correct", "cost", "cottage", "cotton", "couch", "cough", "could", "count", "country", "county", "couple", "course", "court", "cover", "cow", "coy", "cozy", "crab", "crack", "craft", "crash", "crazy", "cream", "create", "credit", "creek", "crew", "crime", "crisis", "critic", "crop", "cross", "crow", "crowd", "crown", "cruel", "crush", "cry", "cub", "cube", "cue", "culture", "cup", "cur", "cure", "curious", "curl", "current", "curtain", "curve", "custom", "cut", "cute", "cycle", "dab", "dad", "daily", "dam", "dame", "damp", "dance", "danger", "dare", "dark", "dart", "dash", "date", "daughter", "dawn", "day", "daze", "dead", "deal", "dear", "death", "debate", "debt", "decade", "decide", "decision", "deck", "deed", "deem", "deep", "deer", "defeat", "defend", "define", "degree", "delay", "delight", "deliver", "demand", "den", "dense", "deny", "depend", "deposit", "describe", "desert", "design", "desk", "despite", "detect", "develop", "device", "devil", "dew", "diagram", "dial", "diary", "dice", "did", "die", "died", "diet", "differ", "dig", "digital", "dim", "dime", "din", "dine", "ding", "dinner", "dip", "direct", "dirt", "dirty", "disagree", "discover", "discuss", "disease", "dish", "dismiss", "display", "distance", "distant", "distinct", "dive", "divide", "divorce", "dock", "doctor", "dog", "doll", "dollar", "dome", "done", "door", "dose", "dot", "doubt", "dour", "dove", "down", "doze", "dozen", "draft", "drag", "drama", "draw", "dream", "dress", "drew", "drift", "drink", "drip", "drive", "driver", "drop", "drum", "dry", "dual", "dub", "duck", "dude", "due", "duel", "dug", "dune", "dusk", "dust", "duty", "each", "eager", "eagle", "ear", "earl", "early", "earn", "earth", "east", "easy", "eat", "ebb", "edge", "edit", "eel", "egg", "ego", "eight", "either", "elder", "elect", "element", "elephant", "elf", "elite", "elm", "else", "email", "embrace", "emit", "emotion", "emphasis", "employ", "employee", "employer", "empty", "end", "enemy", "energy", "engine", "engineer", "english", "enhance", "enjoy", "enormous", "enough", "ensure", "enter", "entire", "entirely", "entrance", "entry", "envelope", "envy", "epic", "episode", "equal", "era", "error", "escape", "essay", "estate", "estimate", "evaluate", "eve", "even", "evening", "event", "ever", "every", "evidence", "evil", "exact", "exactly", "exam", "example", "except", "exchange", "excite", "excuse", "exercise", "exist", "exit", "expand", "expect", "expense", "expert", "explain", "explode", "explore", "export", "express", "extend", "extra", "extreme", "eye", "face", "facility", "fact", "fade", "fail", "failure", "fair", "faith", "fake", "fall", "false", "fame", "familiar", "family", "famous", "fan", "fancy", "fantasy", "far", "fare", "farm", "fashion", "fast", "fat", "fate", "father", "fault", "favor", "fear", "feat", "feather", "feature", "federal", "fee", "feed", "feel", "feeling", "feet", "fell", "fellow", "felt", "female", "fence", "fern", "festival", "fever", "few", "fiction", "field", "fierce", "fig", "fight", "figure", "file", "fill", "film", "fin", "final", "finance", "find", "finding", "fine", "finger", "finish", "fir", "fire", "fireman", "firm", "first", "fiscal", "fish", "fist", "fit", "fitness", "five", "fix", "flag", "flame", "flap", "flat", "flavor", "flavour", "flaw", "flea", "fled", "flee", "fleet", "flesh", "flew", "flight", "flip", "float", "floating", "flood", "floor", "flour", "flow", "flower", "flu", "fluid", "fly", "foam", "focus", "fog", "foil", "fold", "folk", "follow", "fond", "food", "fool", "foot", "football", "for", "forbid", "force", "ford", "fore", "foreign", "forest", "forget", "fork", "form", "formal", "former", "fort", "forth", "fortune", "forward", "foul", "found", "four", "fowl", "fox", "fraction", "fragile", "frame", "free", "freedom", "freeze", "frequent", "fresh", "friend", "friendly", "frighten", "frog", "from", "front", "frontier", "frost", "fruit", "fuel", "full", "fun", "function", "fund", "funk", "funny", "fur", "further", "fury", "fuse", "fuss", "future", "gag", "gain", "gal", "gala", "galaxy", "gale", "gallery", "game", "gap", "garden", "garment", "gas", "gasp", "gate", "gave", "gaze", "gear", "geek", "gem", "gene", "general", "generous", "genius", "gent", "gentle", "genuine", "gesture", "get", "ghost", "giant", "gift", "gig", "gin", "girl", "gist", "give", "glad", "glam", "glass", "gleam", "glee", "glide", "global", "glory", "glove", "glow", "glue", "goal", "goat", "god", "gold", "golf", "gone", "good", "gore", "got", "govern", "gown", "grab", "grade", "grain", "gram", "grand", "grant", "grape", "grasp", "grass", "grave", "gray", "great", "green", "greet", "grid", "grief", "grin", "grind", "grip", "grit", "grocery", "ground", "group", "grow", "growth", "guard", "guess", "guest", "guide", "guilt", "guitar", "gum", "gun", "gust", "gut", "guy", "gym", "habit", "hail", "hair", "half", "hall", "halo", "halt", "ham", "hand", "handle", "hang", "happen", "happy", "hard", "harm", "harp", "harvest", "has", "hat", "hate", "haul", "have", "hawk", "hay", "haze", "head", "heal", "health", "heap", "hear", "heart", "heat", "heavy", "heel", "height", "held", "hell", "hello", "help", "hen", "hence", "her", "herb", "herd", "here", "hero", "hers", "hey", "hid", "hidden", "hide", "high", "highway", "hill", "him", "hint", "hip", "hire", "his", "history", "hit", "hive", "hobby", "hog", "hold", "hole", "holiday", "hollow", "holy", "home", "hone", "honest", "honor", "hood", "hook", "hoop", "hop", "hope", "horizon", "horn", "horse", "hose", "hospital", "host", "hot", "hotel", "hour", "house", "how", "hub", "hue", "hug", "huge", "hull", "hum", "human", "humor", "hump", "hunger", "hunt", "hurl", "hurry", "hurt", "husband", "hush", "hut", "ice", "iceberg", "icon", "idea", "ideal", "identify", "identity", "idle", "ignore", "ill", "image", "imagine", "impact", "imply", "import", "improve", "inch", "income", "indeed", "index", "indicate", "industry", "infant", "infect", "inform", "initial", "injury", "ink", "inn", "inner", "input", "insect", "inside", "insight", "insist", "inspire", "install", "instance", "instead", "insult", "intact", "interest", "internal", "internet", "into", "invent", "invest", "invite", "involve", "ion", "iron", "island", "issue", "itch", "item", "its", "itself", "jack", "jacket", "jail", "jam", "january", "jar", "jaw", "jazz", "jeans", "jet", "jewel", "job", "jog", "join", "joint", "joke", "journal", "journey", "joy", "judge", "jug", "juice", "jump", "jungle", "junior", "junk", "jury", "just", "jut", "keen", "keep", "keg", "ken", "kept", "key", "kick", "kid", "kill", "kin", "kind", "king", "kiss", "kit", "kitchen", "kite", "knee", "knew", "knife", "knit", "knock", "knot", "know", "lab", "label", "labor", "lack", "lad", "lady", "lag", "laid", "lake", "lam", "lamb", "lamp", "land", "lane", "language", "lap", "large", "last", "late", "laugh", "law", "lawn", "lay", "layer", "lazy", "lead", "leader", "leaf", "league", "leak", "lean", "leap", "learn", "leather", "leave", "lecture", "left", "leg", "legal", "lemon", "lend", "length", "lens", "less", "lesson", "let", "letter", "level", "liar", "library", "lid", "lie", "life", "lift", "light", "like", "likely", "lily", "limb", "lime", "limit", "line", "link", "lion", "lip", "liquid", "list", "listen", "lit", "little", "live", "load", "loan", "local", "lock", "lodge", "log", "logic", "lone", "lonely", "long", "look", "loom", "loop", "loose", "lop", "lord", "lose", "loss", "lost", "lot", "loud", "love", "low", "loyal", "luck", "lump", "lunch", "lung", "machine", "mad", "made", "magazine", "magic", "mail", "main", "major", "make", "male", "mall", "man", "manage", "manner", "manual", "many", "map", "mar", "march", "mare", "margin", "mark", "market", "marriage", "marry", "mart", "mask", "mass", "mast", "master", "mat", "match", "mate", "math", "matter", "may", "maybe", "mayor", "meal", "mean", "measure", "meat", "media", "medical", "meet", "melt", "member", "memory", "men", "mend", "mental", "mention", "menu", "mercy", "mere", "mess", "met", "metal", "meter", "method", "mice", "middle", "might", "mild", "mile", "milk", "mill", "mind", "mine", "mineral", "minimum", "minor", "mint", "minute", "miracle", "mirror", "miss", "mist", "mistake", "mite", "mix", "moan", "mock", "mode", "model", "modern", "modest", "mole", "mom", "moment", "money", "monitor", "monk", "month", "mood", "moon", "moor", "mop", "moral", "more", "morn", "morning", "most", "mostly", "moth", "mother", "motion", "motor", "mountain", "mouse", "mouth", "move", "movie", "much", "mud", "mug", "mule", "mull", "multiple", "murder", "muscle", "muse", "music", "must", "mute", "mutual", "myself", "myth", "nab", "nag", "nail", "name", "nap", "narrow", "nation", "native", "nature", "navy", "near", "nearly", "neat", "neck", "need", "needle", "negative", "neighbor", "neither", "nerve", "nest", "net", "network", "never", "new", "news", "next", "nice", "nick", "night", "nil", "nine", "nip", "noble", "nod", "node", "noise", "none", "noon", "nor", "norm", "normal", "north", "nose", "not", "note", "nothing", "notice", "notion", "noun", "novel", "now", "nuclear", "number", "nurse", "nut", "oak", "oar", "oat", "oath", "object", "obtain", "obvious", "occasion", "ocean", "odd", "off", "offer", "office", "officer", "often", "oil", "old", "once", "one", "only", "onto", "open", "opera", "operate", "opinion", "opposite", "opt", "option", "oral", "orange", "orb", "orbit", "order", "ordinary", "ore", "organ", "origin", "other", "ought", "our", "out", "outcome", "outer", "outline", "output", "outside", "oven", "over", "owl", "own", "owner", "pace", "pack", "pact", "pad", "page", "paid", "pain", "paint", "pair", "pal", "palace", "pale", "palm", "pan", "panel", "panic", "paper", "parade", "parent", "park", "part", "party", "pass", "past", "pat", "path", "patience", "patient", "pattern", "pause", "pave", "paw", "pay", "pea", "peace", "peach", "peak", "pear", "pen", "pencil", "people", "pepper", "per", "perfect", "perhaps", "period", "permit", "person", "pest", "pet", "phase", "phone", "photo", "phrase", "piano", "pick", "picture", "pie", "piece", "pig", "pile", "pilot", "pin", "pine", "pink", "pipe", "pit", "pitch", "pity", "place", "plain", "plan", "plane", "planet", "plant", "plastic", "plate", "play", "player", "plea", "please", "plenty", "plot", "plug", "plus", "ply", "pocket", "pod", "poem", "poet", "point", "polar", "pole", "police", "policy", "polite", "pond", "pool", "poor", "pop", "pork", "port", "pose", "posh", "post", "pot", "pound", "pour", "power", "praise", "pray", "precise", "prefer", "prepare", "present", "press", "pretty", "price", "pride", "priest", "prime", "prince", "print", "prior", "prison", "private", "prize", "pro", "probably", "problem", "proceed", "process", "produce", "product", "profile", "profit", "program", "progress", "project", "promise", "prompt", "proof", "proper", "propose", "protect", "proud", "prove", "provide", "pry", "pub", "public", "publish", "puff", "pull", "pulp", "pulse", "pump", "pun", "punch", "pup", "pupil", "purchase", "pure", "purple", "purpose", "push", "put", "quad", "quality", "quarter", "queen", "question", "quick", "quid", "quiet", "quit", "quite", "quiz", "rabbit", "race", "rack", "radar", "radio", "rag", "rail", "rain", "raise", "rally", "ram", "ramp", "ran", "rang", "range", "rank", "rap", "rapid", "rare", "rat", "rate", "rather", "raw", "ray", "rays", "reach", "react", "read", "ready", "real", "reality", "realize", "really", "rear", "reason", "recall", "receive", "recent", "recipe", "record", "red", "reduce", "reed", "reef", "reel", "refer", "reflect", "reform", "refuse", "regard", "region", "regret", "regular", "rein", "relate", "relax", "release", "relevant", "relief", "rely", "remain", "remark", "remember", "remind", "remote", "remove", "rend", "rent", "repair", "repeat", "replace", "reply", "report", "require", "rescue", "research", "reserve", "resign", "resist", "resource", "respect", "respond", "response", "rest", "result", "return", "reveal", "revenue", "review", "reward", "rib", "rice", "rich", "rid", "ride", "rig", "right", "rim", "ring", "rip", "rise", "risk", "river", "road", "roar", "roast", "rob", "robe", "rock", "rod", "role", "roll", "roof", "room", "root", "rope", "rose", "rot", "rough", "round", "route", "row", "royal", "rub", "rude", "rug", "ruin", "rule", "rum", "run", "rural", "rush", "rust", "rut", "sad", "safe", "sag", "sail", "sale", "salt", "same", "sand", "sane", "sang", "sank", "sap", "sat", "save", "saw", "say", "scale", "scan", "scare", "scene", "school", "science", "score", "sea", "seal", "seam", "search", "season", "seat", "sec", "second", "secret", "section", "secure", "see", "seed", "seek", "seem", "seep", "seize", "select", "sell", "send", "senior", "sense", "sent", "series", "serious", "serve", "service", "set", "settle", "seven", "several", "sew", "shade", "shadow", "shake", "shall", "shame", "shape", "share", "sharp", "she", "sheep", "sheet", "shelf", "shell", "shift", "shine", "ship", "shirt", "shock", "shoe", "shoot", "shop", "shore", "short", "shot", "should", "shout", "show", "shower", "shut", "shy", "sick", "side", "sigh", "sight", "sign", "signal", "silence", "silk", "sill", "silly", "silver", "similar", "simple", "sin", "since", "sing", "single", "sink", "sip", "sir", "sire", "sister", "sit", "site", "six", "size", "ski", "skill", "skin", "skirt", "sky", "slab", "slam", "slap", "slave", "sleep", "slice", "slide", "slight", "slim", "slip", "slope", "slow", "slug", "sly", "small", "smart", "smell", "smile", "smoke", "smooth", "smug", "snake", "snap", "snip", "snow", "soap", "sob", "social", "society", "sock", "soft", "soil", "solar", "sold", "soldier", "sole", "solid", "solo", "solve", "some", "son", "song", "soon", "sore", "sorry", "sort", "soul", "sound", "soup", "sour", "source", "south", "soy", "spa", "space", "span", "spar", "spare", "spat", "speak", "special", "speech", "speed", "spell", "spend", "sphere", "spill", "spin", "spirit", "spit", "split", "spoke", "sport", "spot", "spray", "spread", "spring", "spry", "spur", "spy", "square", "squeeze", "stab", "stable", "staff", "stag", "stage", "stair", "stand", "star", "stare", "start", "state", "station", "stay", "steak", "steal", "steam", "steel", "steep", "steer", "stem", "step", "stick", "still", "stir", "stock", "stone", "stop", "store", "storm", "story", "stove", "stow", "straight", "strange", "stream", "street", "stress", "stretch", "strict", "strike", "string", "strip", "stroke", "strong", "struggle", "stub", "stud", "student", "studio", "study", "stuff", "stun", "sty", "style", "sub", "subject", "submit", "success", "such", "sudden", "sue", "sued", "suffer", "sugar", "suggest", "suit", "sulk", "sum", "summer", "sun", "sunk", "super", "supply", "support", "suppose", "sure", "surf", "surface", "surprise", "surround", "survey", "survive", "suspect", "swam", "swan", "swap", "sway", "sweet", "swim", "swing", "switch", "swum", "symbol", "system", "tab", "table", "tack", "tackle", "tag", "tail", "take", "tale", "talk", "tall", "tan", "tank", "tap", "tape", "tar", "target", "task", "taste", "tax", "taxi", "tea", "teach", "teak", "teal", "team", "tear", "teem", "tell", "temp", "temper", "ten", "tend", "tennis", "tension", "tent", "term", "test", "text", "than", "thank", "that", "thaw", "the", "their", "them", "theme", "then", "theory", "there", "these", "they", "thick", "thief", "thin", "thing", "think", "third", "this", "those", "though", "thought", "thread", "threat", "three", "throat", "through", "throw", "thud", "thug", "thumb", "tick", "ticket", "tide", "tidy", "tie", "tied", "tier", "tiger", "tight", "tile", "till", "tilt", "time", "tin", "tine", "ting", "tint", "tiny", "tip", "tire", "title", "toad", "today", "toe", "together", "toil", "toilet", "told", "toll", "tomato", "tomb", "tome", "tomorrow", "ton", "tone", "tong", "tongue", "tonight", "too", "took", "tool", "toot", "tooth", "top", "topic", "tore", "torn", "tort", "toss", "total", "tote", "touch", "tough", "tour", "tout", "tow", "toward", "towel", "tower", "town", "toy", "trace", "track", "trad", "trade", "traffic", "trail", "train", "tram", "transfer", "trap", "travel", "tray", "tread", "treat", "tree", "trek", "trend", "trial", "tribe", "trick", "trim", "trio", "trip", "trod", "troop", "trouble", "truck", "true", "trunk", "trust", "truth", "try", "tub", "tuba", "tube", "tuck", "tuft", "tug", "tulip", "tune", "turf", "turn", "twice", "twig", "twin", "two", "type", "typical", "ugly", "ultimate", "unable", "uncle", "under", "undo", "unhappy", "uniform", "union", "unit", "united", "universe", "unless", "until", "unto", "upon", "upper", "upset", "urban", "urge", "use", "used", "useful", "user", "usual", "usually", "vacation", "vain", "vale", "valid", "valley", "value", "vamp", "van", "vans", "various", "vary", "vast", "vat", "vehicle", "veil", "vein", "vent", "venture", "verb", "version", "very", "vest", "vet", "veto", "via", "vice", "victim", "video", "view", "village", "vine", "violence", "virtual", "virus", "visa", "vise", "visible", "vision", "visit", "visual", "vital", "voice", "void", "volt", "volume", "vote", "vow", "wade", "wage", "waist", "wait", "wake", "walk", "wall", "want", "war", "ward", "ware", "warm", "warn", "warp", "wart", "wary", "was", "wash", "wasp", "waste", "watch", "water", "wave", "wavy", "wax", "waxy", "way", "weak", "weal", "wealth", "weapon", "wear", "weather", "web", "wed", "wedding", "week", "weigh", "weird", "welcome", "well", "west", "wet", "what", "wheel", "when", "where", "which", "while", "white", "who", "whole", "whom", "whose", "why", "wide", "wife", "wild", "will", "win", "wind", "window", "wine", "wing", "winter", "wipe", "wire", "wise", "wish", "wit", "with", "within", "without", "witness", "wok", "wolf", "woman", "won", "wonder", "wood", "wool", "word", "work", "world", "worry", "worse", "worth", "would", "wound", "wrap", "wrist", "write", "wrong", "yak", "yam", "yap", "yard", "yaw", "year", "yell", "yellow", "yep", "yes", "yet", "you", "young", "your", "youth", "zero", "zip", "zone", "zoo"];
+const WORD_SET = new Set(WORDS);
+
+// Letter weights for the grid (roughly English letter frequency, Boggle-style).
+const LETTER_WEIGHTS = { E:12, A:9, I:9, O:8, N:6, R:6, T:6, L:4, S:4, U:4, D:4, G:3, B:3, C:3, M:3, P:3, F:2, H:2, V:2, W:2, Y:2, K:1, J:1, X:1, Q:1, Z:1 };
+const VOWELS = ["A", "E", "I", "O", "U"];
+
+function scoreForLength(n) {
+  if (n <= 3) return 10;
+  if (n === 4) return 20;
+  if (n === 5) return 35;
+  if (n === 6) return 50;
+  return 75;
+}
+
+function neighbors(idx) {
+  const r = Math.floor(idx / 4), c = idx % 4;
+  const out = [];
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (dr === 0 && dc === 0) continue;
+      const nr = r + dr, nc = c + dc;
+      if (nr >= 0 && nr < 4 && nc >= 0 && nc < 4) out.push(nr * 4 + nc);
+    }
+  }
+  return out;
+}
+
+// Depth-first search: can `word` be traced on `grid` using adjacent cells, no reuse?
+function findPath(grid, word) {
+  const w = word.toUpperCase();
+  const seen = new Array(16).fill(false);
+  function dfs(pos, used) {
+    if (pos === w.length) return used.slice();
+    const last = pos === 0 ? -1 : used[used.length - 1];
+    const cands = pos === 0 ? [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15] : neighbors(last);
+    for (const i of cands) {
+      if (seen[i]) continue;
+      if (grid[i] !== w[pos]) continue;
+      seen[i] = true;
+      used.push(i);
+      const found = dfs(pos + 1, used);
+      if (found) return found;
+      used.pop();
+      seen[i] = false;
+    }
+    return null;
+  }
+  return dfs(0, []);
+}
+
+function countFormable(grid, words) {
+  let n = 0;
+  for (const w of words) {
+    if (w.length > 4) continue;
+    if (findPath(grid, w)) n++;
+  }
+  return n;
+}
+
+function pickWeightedLetter() {
+  let total = 0;
+  for (const k in LETTER_WEIGHTS) total += LETTER_WEIGHTS[k];
+  let roll = Math.floor(Math.random() * total);
+  for (const k in LETTER_WEIGHTS) {
+    roll -= LETTER_WEIGHTS[k];
+    if (roll < 0) return k;
+  }
+  return "E";
+}
+
+function generateGrid() {
+  const shortWords = WORDS.filter(function (w) { return w.length <= 4; });
+  let best = null, bestCount = -1;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const grid = [];
+    for (let i = 0; i < 16; i++) grid.push(pickWeightedLetter());
+    // Guarantee at least 4 vowels so words are possible.
+    let vowels = grid.filter(function (l) { return VOWELS.indexOf(l) >= 0; }).length;
+    let guard = 0;
+    while (vowels < 4 && guard < 16) {
+      const i = Math.floor(Math.random() * 16);
+      if (VOWELS.indexOf(grid[i]) < 0) {
+        grid[i] = VOWELS[Math.floor(Math.random() * VOWELS.length)];
+        vowels++;
+      }
+      guard++;
+    }
+    const n = countFormable(grid, shortWords);
+    if (n > bestCount) { best = grid; bestCount = n; }
+    if (n >= 8) return grid;
+  }
+  return best;
+}
+
+function createState() {
+  return {
+    grid: generateGrid(),
+    selected: [],
+    found: [],
+    streak: 0,
+    bestStreak: 0,
+    score: 0,
+    lastLetter: null,
+    timeLeft: 90,
+    over: false
+  };
+}
+
+function currentWord(state) {
+  return state.selected.map(function (i) { return state.grid[i]; }).join("").toLowerCase();
+}
+
+function canSelect(state, idx) {
+  if (state.over) return false;
+  if (state.selected.indexOf(idx) >= 0) return false;
+  if (state.selected.length === 0) return true;
+  const last = state.selected[state.selected.length - 1];
+  return neighbors(last).indexOf(idx) >= 0;
+}
+
+// Validate and score a submitted word. Returns {ok, reason?, points?, multiplier?}.
+function submitWord(state, word) {
+  const w = (word || "").toLowerCase();
+  function fail(reason) {
+    state.streak = 0;
+    return { ok: false, reason: reason };
+  }
+  if (w.length < 3) return fail("Too short — words need 3 or more letters.");
+  if (!WORD_SET.has(w)) return fail("“" + w.toUpperCase() + "” is not in the word list.");
+  if (state.found.indexOf(w) >= 0) return fail("You already found “" + w.toUpperCase() + "”.");
+  if (state.lastLetter && w[0] !== state.lastLetter) {
+    return fail("The chain is broken — the next word must start with “" + state.lastLetter.toUpperCase() + "”.");
+  }
+  state.found.push(w);
+  state.lastLetter = w[w.length - 1];
+  state.streak += 1;
+  if (state.streak > state.bestStreak) state.bestStreak = state.streak;
+  const points = scoreForLength(w.length) * state.streak;
+  state.score += points;
+  return { ok: true, points: points, multiplier: state.streak };
+}
+
+// ---- Browser UI (skipped when loaded in Node for tests) ----
+if (typeof document !== "undefined") {
+  let state = createState();
+  let timer = null;
+
+  const $ = function (id) { return document.getElementById(id); };
+  const gridEl = $("grid"), scoreEl = $("score"), timeEl = $("time"),
+        multEl = $("mult"), nextEl = $("next"), currentEl = $("current"),
+        messageEl = $("message"), foundEl = $("found"), foundCountEl = $("foundcount"),
+        nofoundEl = $("nofound"), endEl = $("end");
+
+  function render() {
+    gridEl.innerHTML = "";
+    state.grid.forEach(function (letter, i) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "cell" + (state.selected.indexOf(i) >= 0 ? " sel" : "");
+      b.textContent = letter;
+      b.disabled = state.over;
+      b.addEventListener("click", function () { onCell(i); });
+      gridEl.appendChild(b);
+    });
+    scoreEl.textContent = state.score;
+    timeEl.textContent = state.timeLeft;
+    timeEl.className = state.timeLeft <= 15 ? "low" : "";
+    multEl.innerHTML = "&times;" + Math.max(1, state.streak);
+    nextEl.textContent = state.lastLetter ? state.lastLetter.toUpperCase() : "any";
+    currentEl.textContent = currentWord(state).toUpperCase() || " ";
+    foundCountEl.textContent = state.found.length;
+    foundEl.innerHTML = "";
+    state.found.forEach(function (w) {
+      const li = document.createElement("li");
+      li.textContent = w;
+      foundEl.appendChild(li);
+    });
+    nofoundEl.style.display = state.found.length ? "none" : "block";
+  }
+
+  function showMessage(text, good) {
+    messageEl.textContent = text;
+    messageEl.className = "message " + (good ? "good" : "bad");
+  }
+
+  function onCell(i) {
+    if (state.over) return;
+    const pos = state.selected.indexOf(i);
+    if (pos >= 0) {
+      // Tapping the last selected cell un-selects it (and anything after it).
+      state.selected = state.selected.slice(0, pos);
+      render();
+      return;
+    }
+    if (!canSelect(state, i)) {
+      showMessage("That square does not touch your last letter.", false);
+      return;
+    }
+    state.selected.push(i);
+    render();
+  }
+
+  function onSubmit() {
+    if (state.over) return;
+    const w = currentWord(state);
+    state.selected = [];
+    if (!w) { render(); return; }
+    const res = submitWord(state, w);
+    if (res.ok) {
+      showMessage("+" + res.points + "! “" + w.toUpperCase() + "” — chain ×" + res.multiplier + ".", true);
+    } else {
+      showMessage(res.reason + " Chain reset to ×1.", false);
+    }
+    render();
+  }
+
+  function startTimer() {
+    if (timer) clearInterval(timer);
+    timer = setInterval(function () {
+      state.timeLeft -= 1;
+      if (state.timeLeft <= 0) {
+        state.timeLeft = 0;
+        endGame();
+      }
+      render();
+    }, 1000);
+  }
+
+  function endGame() {
+    state.over = true;
+    if (timer) clearInterval(timer);
+    $("finalscore").textContent = state.score;
+    $("finalwords").textContent = state.found.length;
+    $("finalchain").textContent = "×" + Math.max(1, state.bestStreak);
+    endEl.classList.remove("hidden");
+    render();
+  }
+
+  function newGame() {
+    state = createState();
+    endEl.classList.add("hidden");
+    showMessage("", false);
+    render();
+    startTimer();
+  }
+
+  $("submit").addEventListener("click", onSubmit);
+  $("clear").addEventListener("click", function () { state.selected = []; render(); });
+  $("newgame").addEventListener("click", newGame);
+  $("again").addEventListener("click", newGame);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") onSubmit();
+    if (e.key === "Escape") { state.selected = []; render(); }
+  });
+
+  render();
+  startTimer();
+}
+
+// Node export for tests (ignored in the browser).
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    WORDS: WORDS, WORD_SET: WORD_SET, LETTER_WEIGHTS: LETTER_WEIGHTS,
+    scoreForLength: scoreForLength, neighbors: neighbors, findPath: findPath,
+    countFormable: countFormable, generateGrid: generateGrid,
+    createState: createState, currentWord: currentWord, canSelect: canSelect,
+    submitWord: submitWord
+  };
+}
+</script>
+</body>
+</html>

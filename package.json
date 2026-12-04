@@ -1,0 +1,1 @@
+{"description":"Chain Grid — a small word game where every word must start with the last letter of the previous word.","license":"MIT","name":"chain-grid","private":true,"scripts":{"start":"node main.ts"},"type":"module","version":"1.0.0"}
